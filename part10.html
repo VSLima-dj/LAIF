@@ -1,0 +1,1832 @@
+<!doctype html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>Meu jogo Phaser</title>
+    <script src="//cdn.jsdelivr.net/npm/phaser@3.11.0/dist/phaser.js"></script>
+
+    <style>
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        body {
+            background: black;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            width: min(100vw, 162.5vh);
+            height: auto;
+        }
+    </style>
+</head>
+
+<body>
+
+    <script>
+
+        var config = {
+            type: Phaser.AUTO,
+            width: 1040,
+            height: 640,
+
+
+            physics: {
+                default: 'arcade',
+                arcade: {
+                    gravity: { y: 0 },
+                    debug: false
+                }
+            },
+            scene: {
+                preload: preload,
+                create: create,
+                update: update
+            }
+        };
+
+        var player;
+        var arvore;
+        var platforms;
+        var cursors;
+        var ultimaDirecao = 'down';
+        var tweenArvore;
+        var teclaZ;
+        var dialogoNubert;
+        var textoNubert;
+
+        // DIÁLOGO (EFEITO MÁQUINA DE ESCREVER)
+        var dialogoAtivo = false;
+        var digitando = false;
+        var textoCompleto = '';
+        var eventoDigitando = null;
+
+        // ÁRVORE DE CONVERSA
+        var estadoDialogo = null;       // 'fala' | 'opcoes' | 'nome' | 'espera'
+        var letrasDialogo = [];
+        var aoAvancarFala = null;
+        var avancarAutomatico = false;
+        var opcoesAtuais = [];
+        var indiceOpcao = 0;
+        var aoEscolherOpcao = null;
+        var promptNome = '';
+        var nomeDigitado = '';
+        var aoConfirmarNome = null;
+        var ultimoTextoNome = '';
+        var retratoDialogo;
+        var textoOpcoes;
+
+        var nomeJogador = '';
+        var jaSeApresentou = false;
+
+        // PERSONAGENS EXTRAS
+        var spriteAlerten = null;       // sprite do Alerten no mapa (criado no cenário do pátio 3)
+
+        // FRAMES DO ALERTEN (spritesheet 'alerten'), usados nas animações 'alerten_*' criadas no create()
+        // Troque os números abaixo para mudar os sprites durante as falas dele
+        var FRAMES_ALERTEN = {
+            base: 0,                    // parado (antes e depois da conversa)
+            grego: 1,                   // "bem, me chamo alerten por que eu falo em grego"
+            colher: 2,                  // "É CLARO QUE ME CHAMO ALERTEN..."
+            estudante: 3,               // "é claro que eu sou"
+            estudanteFinal: 5           // sexto sprite, depois do "é claro que eu sou"
+        };
+
+        // ÁREAS DE INTERAÇÃO (centro x/y e alcance, em pixels do mapa)
+        var COZINHEIRO = { x: 90, y: 370, alcance: 150 };
+        var CARDER = { x: 200, y: 600, alcance: 120 };   // posição provisória: ajuste olhando o quadrado amarelo
+
+        var LANCHES = [
+            { nome: 'cuca pop', preco: 30 },
+            { nome: 'arroz com papel', preco: 20 },
+            { nome: 'papel com arroz', preco: 30 },
+            { nome: 'arroz de papel', preco: 60 },
+            { nome: 'papel de arroz?', preco: 10 }
+        ];
+
+        var MARGEM_TEXTO_X = 40;        // margem do texto dentro da caixa
+        var MARGEM_TEXTO_Y = 30;
+        var MARGEM_RETRATO = 16;        // margem do retrato até a borda esquerda da caixa
+        var ESPACO_RETRATO = 24;        // espaço entre o retrato e o texto
+        var LIMITE_NOME = 14;           // máximo de letras do nome
+
+        var imagensCenario = [];
+        var colisoesCenario = [];
+        var obstaculosCenario = [];
+
+        var mapaAtual = 'patio';
+        var trocandoCenario = false;
+        var gatilhosArmados = true;
+
+        var VELOCIDADE = 160;
+        var ATRASO_TRANSICAO = 1000;
+        var proximaTransicaoEm = 0;
+
+        var game = new Phaser.Game(config);
+
+        function preload() {
+
+            this.load.spritesheet('dude', 'assets/jogador.png', {
+                frameWidth: 51,
+                frameHeight: 84
+            });
+
+            // PÁTIO
+            this.load.image('floor', 'assets/patio/001-chao.png');
+            this.load.image('patio_background', 'assets/patio/002-Background.png');
+            this.load.image('patio_banco', 'assets/patio/003-Banco.png');
+            this.load.image('patio_sombra', 'assets/patio/005-sombra.png');
+            this.load.image('patio_telhado', 'assets/patio/006-Telhado.png');
+            this.load.image('patio_arvore', 'assets/patio/007-Arvore.png');
+            this.load.image('nubert', 'assets/nubert.png');
+            this.load.image('dialogo', 'assets/dialogo.png');
+            this.load.spritesheet('nubertDial', 'assets/nubertDial.png', {
+                frameWidth: 126,
+                frameHeight: 128
+            });
+            this.load.image('nubertRock', 'assets/NubertRock.png');
+            this.load.image('nubertBase', 'assets/nubertBase.png');
+            this.load.image('nubertNervoso', 'assets/NubertNervoso.png');
+            this.load.image('nubertCozinheiro', 'assets/nubertCozinheiro.png');
+
+            // CORREDOR 1
+            this.load.image('corredor1_grama', 'assets/corredor1/001-Grama.png');
+            this.load.image('corredor1_chao', 'assets/corredor1/002-Ch-o.png');
+            this.load.image('corredor1_porta', 'assets/corredor1/003-Porta.png');
+            this.load.image('corredor1_parede', 'assets/corredor1/004-Parede.png');
+            this.load.image('corredor1_cadeira', 'assets/corredor1/005-Cadeira.png');
+            this.load.image('corredor1_avisos', 'assets/corredor1/006-avisos.png');
+            this.load.image('corredor1_cadeira2', 'assets/corredor1/007-cadeira.png');
+            this.load.image('corredor1_mesa', 'assets/corredor1/008-Mesa.png');
+            this.load.image('corredor1_grade', 'assets/corredor1/009-Grade.png');
+            this.load.image('corredor1_sombra', 'assets/corredor1/010-sombra2.png');
+            this.load.image('corredor1_untitled', 'assets/corredor1/011-untitled-pixel-art-1x.png');
+
+            // PÁTIO 2
+            this.load.image('patio2_grama', 'assets/patio2/001-grama2-copy.png');
+            this.load.image('patio2_chao', 'assets/patio2/002-ch-o.png');
+            this.load.image('patio2_fundoarvore', 'assets/patio2/003-fundoarvore.png');
+            this.load.image('patio2_muro', 'assets/patio2/004-muro.png');
+            this.load.image('patio2_cantina', 'assets/patio2/005-cantina.png');
+            this.load.image('patio2_arvore2', 'assets/patio2/006-arvore.png');
+            this.load.image('patio2_camadaacima', 'assets/patio2/006-arvore2.png');
+            this.load.image('patio2_telhado', 'assets/patio2/007-006-Telhado-1.png');
+            this.load.image('patio2_arvore3', 'assets/patio2/008-arvore3.png');
+            this.load.image('patio2_banco', 'assets/patio2/009-banco2.png');
+
+            // PÁTIO 3
+            this.load.image('patio3_fundonormal', 'assets/patio3/001-fundonormal.png');
+            this.load.image('patio3_fundolento', 'assets/patio3/002-fundolento.png');
+            this.load.image('patio3_grama', 'assets/patio3/003-gramapatio3.png');
+            this.load.image('patio3_muro', 'assets/patio3/004-muro.png');
+            this.load.image('patio3_arvore', 'assets/patio3/005-arvorefinal.png');
+            this.load.image('patio3_homem_terno', 'assets/patio3/006-Sprite-Pixelado-de-Homem-de-Terno.png');
+            this.load.image('patio3_empresario', 'assets/patio3/007-Empres-rio-Pixelado-de-Gravata-Vermelha.png');
+            this.load.spritesheet('alerten', 'assets/alerten.png', {
+                frameWidth: 200,
+                frameHeight: 128
+            });
+
+            // CORREDOR 2
+            this.load.image('corredor2_chao', 'assets/corredor2/001-ch-o2.png');
+            this.load.image('corredor2_bancos', 'assets/corredor2/002-Bancos1.png');
+            this.load.image('corredor2_sombra', 'assets/corredor2/003-sombra-cor2.png');
+            this.load.image('corredor2_cadeira', 'assets/corredor2/004-cadeira-cor2.png');
+            this.load.image('corredor2_carder', 'assets/corredor2/005-Carder.png');
+            this.load.image('corredor2_porta', 'assets/corredor2/006-porta-cor2.png');
+            this.load.image('parede', 'assets/corredor2/007-parede.png');
+            this.load.image('corredor2_faixa', 'assets/corredor2/008-faixa.png');
+        }
+
+        // --------------------------------------------------
+        // CENÁRIOS
+        // --------------------------------------------------
+
+        var CENARIOS = {
+            patio: {
+                largura: 1080,
+                altura: 720,
+                criar: cenarioPatio
+            },
+
+            corredor: {
+                largura: 2000,
+                altura: 520,
+                criar: cenarioCorredor
+            },
+
+            patio2: {
+                largura: 1440,
+                altura: 1080,
+                criar: cenarioPatio2
+            },
+
+            patio3: {
+                largura: 2048,
+                altura: 1600,
+                criar: cenarioPatio3
+            },
+
+            corredor2: {
+                largura: 500,
+                altura: 900,
+                criar: cenarioCorredor2
+            }
+        };
+
+        // --------------------------------------------------
+        // TRANSIÇÕES
+        // --------------------------------------------------
+
+        function naArea(cx, cy) {
+            return function (p) {
+                return Math.abs(p.x - cx) <= 25 &&
+                    Math.abs(p.y - cy) <= 25;
+            };
+        }
+
+        var TRANSICOES = [
+
+            {
+                de: 'patio',
+                para: 'corredor',
+                condicao: function (p) {
+                    return p.x < 40;
+                },
+                entrada: { x: 1730, y: 300 }
+            },
+
+            {
+                de: 'patio',
+                para: 'patio2',
+                condicao: function (p) {
+                    return p.y <= 0;
+                },
+                entrada: { x: 500, y: 1080 }
+            },
+
+            {
+                de: 'patio2',
+                para: 'patio3',
+                condicao: function (p) {
+                    return p.y <= 0;
+                },
+                entrada: { x: 500, y: 1500 }
+            },
+
+            {
+                de: 'corredor',
+                para: 'corredor2',
+                condicao: function (p) {
+                    return p.x >= 870 &&
+                        p.x <= 920 &&
+                        p.y >= 150 &&
+                        p.y <= 200;
+                },
+                entrada: { x: 180, y: 890 }
+            },
+
+            // RETORNOS
+
+            {
+                de: 'corredor',
+                para: 'patio',
+                condicao: naArea(1730, 300),
+                entrada: { x: 60, y: 500 }
+            },
+
+            {
+                de: 'patio2',
+                para: 'patio',
+                condicao: naArea(500, 1080),
+                entrada: { x: 300, y: 60 }
+            },
+
+            {
+                de: 'patio3',
+                para: 'patio2',
+                condicao: function (p) {
+                    return Math.abs(p.y - 1500) <= 25;
+                },
+                entrada: { x: 500, y: 60 }
+            },
+
+            {
+                de: 'corredor2',
+                para: 'corredor',
+                condicao: naArea(180, 890),
+                entrada: { x: 895, y: 200 }
+            }
+        ];
+
+        // --------------------------------------------------
+        // ELEMENTOS DOS CENÁRIOS
+        // --------------------------------------------------
+
+        function adicionarQuadrado(scene, x, y, tamanho, cor) {
+
+            var quadrado = scene.add.graphics();
+
+            quadrado.setDepth(11);
+            quadrado.lineStyle(3, cor);
+            quadrado.strokeRect(x, y, tamanho, tamanho);
+
+            imagensCenario.push(quadrado);
+        }
+
+        function adicionarCamada(scene, x, y, chave, depth, alpha) {
+
+            var img = scene.add.image(x, y, chave).setDepth(depth);
+
+            if (alpha !== undefined) {
+                img.setAlpha(alpha);
+            }
+
+            imagensCenario.push(img);
+
+            return img;
+        }
+
+        // --------------------------------------------------
+        // COLISÕES
+        // --------------------------------------------------
+
+        function adicionarColisao(scene, x, y, largura, altura) {
+
+            var obstaculo = scene.add.zone(
+                x,
+                y,
+                largura,
+                altura
+            ).setVisible(false);
+
+            scene.physics.add.existing(obstaculo, true);
+
+            obstaculosCenario.push(obstaculo);
+
+            var colisor = scene.physics.add.collider(
+                player,
+                obstaculo
+            );
+
+            colisoesCenario.push(colisor);
+
+            return obstaculo;
+        }
+
+        // --------------------------------------------------
+        // CENÁRIO: PÁTIO
+        // --------------------------------------------------
+
+        function cenarioPatio(scene) {
+
+            adicionarCamada(scene, 500, 300, 'floor', 0);
+            adicionarCamada(scene, 500, 300, 'patio_background', 1);
+            adicionarCamada(scene, 500, 300, 'patio_banco', 2);
+            adicionarCamada(scene, 500, 300, 'patio_sombra', 4, 0.67);
+            adicionarCamada(scene, 500, 300, 'patio_telhado', 5);
+
+            arvore = adicionarCamada(scene, 500, 300, 'patio_arvore', 6);
+            adicionarCamada(scene, 680, 500, 'nubert', 3);
+
+            // COLISÃO DE TESTE
+            adicionarColisao(scene, 500, -30, 450, 130);
+            adicionarColisao(scene, 0, 650, 1500, 1);
+            adicionarColisao(scene, 1040, 0, 1, 1000);
+
+        }
+
+        // --------------------------------------------------
+        // CENÁRIO: CORREDOR 1
+        // --------------------------------------------------
+
+        function cenarioCorredor(scene) {
+
+            adicionarCamada(scene, 1000, 260, 'corredor1_grama', 0);
+            adicionarCamada(scene, 1000, 260, 'corredor1_chao', 1);
+            adicionarCamada(scene, 1000, 260, 'corredor1_porta', 2);
+            adicionarCamada(scene, 1000, 260, 'corredor1_parede', 2);
+            adicionarCamada(scene, 1000, 260, 'corredor1_cadeira', 2);
+            adicionarCamada(scene, 1000, 260, 'corredor1_avisos', 2);
+            adicionarCamada(scene, 1000, 260, 'corredor1_cadeira2', 2);
+            adicionarCamada(scene, 1000, 260, 'corredor1_mesa', 2);
+            adicionarCamada(scene, 1000, 260, 'corredor1_grade', 9, 0.67);
+            adicionarCamada(scene, 1000, 260, 'corredor1_sombra', 10, 0.47);
+
+            adicionarColisao(scene, 70, -30, 800, 230);
+            adicionarColisao(scene, 950, -30, 800, 230);
+            adicionarColisao(scene, 0, -100, 1000, 230);
+            adicionarColisao(scene, 0, -100, 250, 1000);
+            adicionarColisao(scene, 0, 380, 750, 1000);
+            adicionarColisao(scene, 20, 390, 750, 1000);
+            adicionarColisao(scene, 40, 410, 750, 1000);
+            adicionarColisao(scene, 60, 430, 750, 1000);
+            adicionarColisao(scene, 80, 455, 2000, 100);
+            adicionarColisao(scene, 1750, 45, 1000, 800);
+        }
+
+        // --------------------------------------------------
+        // CENÁRIO: PÁTIO 2
+        // --------------------------------------------------
+
+        function cenarioPatio2(scene) {
+
+            adicionarCamada(scene, 720, 540, 'patio2_grama', 0);
+            adicionarCamada(scene, 720, 540, 'patio2_chao', 1);
+            adicionarCamada(scene, 720, 540, 'patio2_fundoarvore', 2);
+            adicionarCamada(scene, 720, 540, 'patio2_muro', 4);
+            adicionarCamada(scene, 720, 540, 'patio2_cantina', 4);
+            adicionarCamada(scene, 720, 540, 'patio2_arvore2', 5);
+            adicionarCamada(scene, 720, 540, 'patio2_camadaacima', 2);
+            adicionarCamada(scene, 720, 540, 'patio2_telhado', 7);
+            adicionarCamada(scene, 720, 540, 'patio2_arvore3', 8);
+            adicionarCamada(scene, 720, 540, 'patio2_banco', 2);
+            adicionarCamada(scene, 90, 370, 'nubertCozinheiro', 1);
+
+            adicionarColisao(scene, 1430, 0, 5, 1100);
+            adicionarColisao(scene, 1, 140, 250, 150);
+            adicionarColisao(scene, 1, 380, 250, 15);
+            adicionarColisao(scene, 1000, 540, 150, 100);
+        }
+
+        // --------------------------------------------------
+        // CENÁRIO: PÁTIO 3
+        // --------------------------------------------------
+
+        function cenarioPatio3(scene) {
+
+            adicionarCamada(scene, 1024, 800, 'patio3_fundonormal', 0);
+            adicionarCamada(scene, 1024, 800, 'patio3_grama', 1);
+            adicionarCamada(scene, 1024, 800, 'patio3_muro', 2);
+            adicionarCamada(scene, 1024, 800, 'patio3_arvore', 4);
+            adicionarCamada(scene, 1024, 800, 'patio3_homem_terno', 5);
+            adicionarCamada(scene, 1024, 800, 'patio3_empresario', 5);
+            spriteAlerten = scene.add.sprite(1500, 1200, 'alerten', FRAMES_ALERTEN.base).setDepth(2);
+            spriteAlerten.anims.play('alerten_base');
+            imagensCenario.push(spriteAlerten);
+
+            adicionarColisao(scene, 0, 1090, 2048, 1);
+            adicionarColisao(scene, 9, 0, 1, 2048);
+            adicionarColisao(scene, 2000, 0, 1, 2048);
+            adicionarColisao(scene, 1400, 1180, 200, 1);
+            
+        }
+
+        // --------------------------------------------------
+        // CENÁRIO: CORREDOR 2
+        // --------------------------------------------------
+
+        function cenarioCorredor2(scene) {
+
+            adicionarCamada(scene, 200, 450, 'corredor2_chao', 0);
+            adicionarCamada(scene, 200, 450, 'corredor2_bancos', 1);
+            adicionarCamada(scene, 200, 450, 'corredor2_sombra', 2, 0.67);
+            adicionarCamada(scene, 200, 450, 'corredor2_cadeira', 2);
+            adicionarCamada(scene, 200, 350, 'corredor2_carder', 2);
+            adicionarCamada(scene, 200, 450, 'corredor2_porta', 6);
+            adicionarCamada(scene, 200, 450, 'parede', 2);
+            adicionarCamada(scene, 200, 450, 'corredor2_faixa', 7);
+
+            adicionarColisao(scene, 50, 0, 1, 1000);
+            adicionarColisao(scene, 350, 0, 1, 330);
+            adicionarColisao(scene, 350, 520, 1, 330);
+        }
+
+        // --------------------------------------------------
+        // LIMPEZA DO CENÁRIO
+        // --------------------------------------------------
+
+        function limparCenario() {
+
+            if (tweenArvore) {
+                tweenArvore.stop();
+                tweenArvore = null;
+            }
+
+            arvore = null;
+            spriteAlerten = null;
+
+            // Destrói os colisores
+            colisoesCenario.forEach(function (colisor) {
+                colisor.destroy();
+            });
+
+            colisoesCenario = [];
+
+            // Destrói os obstáculos físicos
+            obstaculosCenario.forEach(function (obstaculo) {
+                obstaculo.destroy();
+            });
+
+            obstaculosCenario = [];
+
+            // Destrói as imagens e elementos visuais
+            imagensCenario.forEach(function (imagem) {
+                imagem.destroy();
+            });
+
+            imagensCenario = [];
+        }
+
+        // --------------------------------------------------
+        // LIMITES DO CENÁRIO
+        // --------------------------------------------------
+
+        function atualizarLimites(scene, largura, altura) {
+
+            var hw = player.body.halfWidth;
+            var hh = player.body.halfHeight;
+
+            var camera = scene.cameras.main;
+
+            var larguraVisivel = camera.width / camera.zoom;
+
+            if (largura < larguraVisivel) {
+
+                var margemX = (larguraVisivel - largura) / 2;
+
+                camera.setBounds(
+                    -margemX,
+                    0,
+                    larguraVisivel,
+                    altura
+                );
+
+            } else {
+
+                camera.setBounds(0, 0, largura, altura);
+
+            }
+
+            scene.physics.world.setBounds(
+                -hw,
+                -hh,
+                largura + hw * 2,
+                altura + hh * 2
+            );
+        }
+
+        // --------------------------------------------------
+        // TROCA DE CENÁRIO
+        // --------------------------------------------------
+
+        function trocarCenario(scene, regra) {
+
+            if (trocandoCenario) return;
+
+            trocandoCenario = true;
+
+            player.setVelocity(0, 0);
+
+            scene.cameras.main.fadeOut(500, 0, 0, 0);
+
+            scene.cameras.main.once('camerafadeoutcomplete', function () {
+
+                var destino = CENARIOS[regra.para];
+
+                limparCenario();
+
+                mapaAtual = regra.para;
+
+                destino.criar(scene);
+
+                atualizarLimites(
+                    scene,
+                    destino.largura,
+                    destino.altura
+                );
+
+                if (regra.entrada) {
+                    posicionarJogador(
+                        regra.entrada.x,
+                        regra.entrada.y
+                    );
+                }
+
+                player.setVelocity(0, 0);
+
+                gatilhosArmados = false;
+
+                scene.cameras.main.once('camerafadeincomplete', function () {
+
+                    trocandoCenario = false;
+
+                    proximaTransicaoEm =
+                        scene.time.now + ATRASO_TRANSICAO;
+                });
+
+                scene.cameras.main.fadeIn(500, 0, 0, 0);
+            });
+        }
+
+        // --------------------------------------------------
+        // POSICIONAMENTO DO JOGADOR
+        // --------------------------------------------------
+
+        function posicionarJogador(x, y) {
+
+            player.setPosition(x, y);
+
+            player.body.reset(x, y);
+
+            player.x = x;
+            player.y = y;
+        }
+
+        // --------------------------------------------------
+        // AJUSTE DE ALVO EXATO
+        // --------------------------------------------------
+
+        function ajustarAlvoExato(delta) {
+
+            var passo = VELOCIDADE * Math.max(delta, 60) / 1000;
+
+            TRANSICOES.forEach(function (t) {
+
+                if (t.de !== mapaAtual || !t.alvoExato) return;
+
+                if (
+                    Math.abs(player.x - t.alvoExato.x) <= passo &&
+                    Math.abs(player.y - t.alvoExato.y) <= passo
+                ) {
+                    posicionarJogador(
+                        t.alvoExato.x,
+                        t.alvoExato.y
+                    );
+                }
+            });
+        }
+
+        // --------------------------------------------------
+        // VERIFICAÇÃO DE TRANSIÇÕES
+        // --------------------------------------------------
+
+        function verificarTransicoes(scene, delta) {
+
+            ajustarAlvoExato(delta);
+
+            if (scene.time.now < proximaTransicaoEm) return;
+
+            var ativas = TRANSICOES.filter(function (t) {
+
+                return t.de === mapaAtual && t.condicao(player);
+
+            });
+
+            if (!gatilhosArmados) {
+
+                if (ativas.length === 0) {
+                    gatilhosArmados = true;
+                }
+
+                return;
+            }
+
+            if (ativas.length > 0) {
+                trocarCenario(scene, ativas[0]);
+            }
+        }
+
+        // --------------------------------------------------
+        // CREATE
+        // --------------------------------------------------
+
+        function create() {
+
+            player = this.physics.add.sprite(
+                500,
+                450,
+                'dude'
+            ).setDepth(3);
+
+            cenarioPatio(this);
+
+            this.cameras.main.setZoom(1.1);
+            this.cameras.main.startFollow(player);
+
+            
+            platforms = this.physics.add.staticGroup();
+
+            player.setCollideWorldBounds(true);
+
+            atualizarLimites(
+                this,
+                CENARIOS.patio.largura,
+                CENARIOS.patio.altura
+            );
+
+            // ANIMAÇÕES
+
+            this.anims.create({
+                key: 'turn',
+                frames: [{ key: 'dude', frame: 10 }],
+                frameRate: 25
+            });
+
+            this.anims.create({
+                key: 'turnn',
+                frames: [{ key: 'dude', frame: 17 }],
+                frameRate: 25
+            });
+
+            this.anims.create({
+                key: 'turns',
+                frames: [{ key: 'dude', frame: 5 }],
+                frameRate: 25
+            });
+
+            this.anims.create({
+                key: 'turnw',
+                frames: [{ key: 'dude', frame: 2 }],
+                frameRate: 25
+            });
+
+            this.anims.create({
+                key: 'turne',
+                frames: [{ key: 'dude', frame: 8 }],
+                frameRate: 25
+            });
+
+            this.anims.create({
+                key: 'left',
+                frames: this.anims.generateFrameNumbers('dude', {
+                    start: 0,
+                    end: 3
+                }),
+                frameRate: 5,
+                repeat: -1
+            });
+
+            this.anims.create({
+                key: 'right',
+                frames: this.anims.generateFrameNumbers('dude', {
+                    start: 6,
+                    end: 9
+                }),
+                frameRate: 5,
+                repeat: -1
+            });
+
+            this.anims.create({
+                key: 'down',
+                frames: this.anims.generateFrameNumbers('dude', {
+                    start: 11,
+                    end: 14
+                }),
+                frameRate: 5,
+                repeat: -1
+            });
+
+            this.anims.create({
+                key: 'up',
+                frames: this.anims.generateFrameNumbers('dude', {
+                    start: 15,
+                    end: 18
+                }),
+                frameRate: 5,
+                repeat: -1
+            });
+
+            // ANIMAÇÕES DO ALERTEN (mesmo estilo do jogador: um quadro por estado)
+
+            this.anims.create({
+                key: 'alerten_base',
+                frames: [{ key: 'alerten', frame: FRAMES_ALERTEN.base }],
+                frameRate: 25
+            });
+
+            this.anims.create({
+                key: 'alerten_grego',
+                frames: [{ key: 'alerten', frame: FRAMES_ALERTEN.grego }],
+                frameRate: 25
+            });
+
+            this.anims.create({
+                key: 'alerten_colher',
+                frames: [{ key: 'alerten', frame: FRAMES_ALERTEN.colher }],
+                frameRate: 25
+            });
+
+            this.anims.create({
+                key: 'alerten_estudante',
+                frames: [{ key: 'alerten', frame: FRAMES_ALERTEN.estudante }],
+                frameRate: 25
+            });
+
+            this.anims.create({
+                key: 'alerten_estudanteFinal',
+                frames: [{ key: 'alerten', frame: FRAMES_ALERTEN.estudanteFinal }],
+                frameRate: 25
+            });
+
+            // CONTROLES
+
+            cursors = this.input.keyboard.createCursorKeys();
+            teclaZ = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Z);
+
+            dialogoNubert = this.add.image(520, 540, 'dialogo')
+                .setDepth(100)
+                .setScrollFactor(0)
+                .setVisible(false);
+
+            // Retrato (128x128) do lado esquerdo da caixa
+            retratoDialogo = this.add.image(0, 0, 'nubertDial', 0)
+                .setDepth(101)
+                .setScrollFactor(0)
+                .setVisible(false);
+
+            // Texto da fala: canto superior esquerdo do sprite de diálogo, com margem
+            textoNubert = this.add.text(0, 0, '', {
+                fontFamily: 'monospace',
+                fontSize: '28px',
+                fill: '#ffffff',
+                align: 'left',
+                wordWrap: { width: 100 }
+            })
+                .setOrigin(0, 0)
+                .setDepth(101)
+                .setScrollFactor(0)
+                .setVisible(false);
+
+            // Texto das opções de resposta
+            textoOpcoes = this.add.text(0, 0, '', {
+                fontFamily: 'monospace',
+                fontSize: '24px',
+                fill: '#ffffff',
+                align: 'left',
+                wordWrap: { width: 100 }
+            })
+                .setOrigin(0, 0)
+                .setDepth(101)
+                .setScrollFactor(0)
+                .setVisible(false);
+
+            posicionarTextos(MARGEM_TEXTO_X);
+            registrarEntradaDeNome();
+
+            this.physics.add.collider(player, platforms);
+        }
+
+        // --------------------------------------------------
+        // DIÁLOGO: RETRATOS E POSICIONAMENTO DOS TEXTOS
+        // --------------------------------------------------
+
+        function retratoNubert(chave, frame) {
+            return { chave: chave, frame: frame, w: 128, h: 128 };
+        }
+
+        // Toca uma animação do Alerten no mapa ('alerten_base', 'alerten_grego', ...)
+        function tocarAlerten(animacao) {
+
+            if (spriteAlerten) {
+                spriteAlerten.anims.play(animacao);
+            }
+        }
+
+        // recuoEsquerdo = distância da borda esquerda da caixa até o início do texto
+        function posicionarTextos(recuoEsquerdo) {
+
+            var esquerda = dialogoNubert.x - dialogoNubert.displayWidth / 2;
+            var topo = dialogoNubert.y - dialogoNubert.displayHeight / 2;
+            var larguraUtil = dialogoNubert.displayWidth - recuoEsquerdo - MARGEM_TEXTO_X;
+
+            textoNubert.setPosition(esquerda + recuoEsquerdo, topo + MARGEM_TEXTO_Y);
+            textoNubert.setWordWrapWidth(larguraUtil);
+
+            textoOpcoes.setPosition(esquerda + recuoEsquerdo, topo + MARGEM_TEXTO_Y);
+            textoOpcoes.setWordWrapWidth(larguraUtil);
+        }
+
+        function mostrarRetrato(retrato) {
+
+            var esquerda = dialogoNubert.x - dialogoNubert.displayWidth / 2;
+
+            if (retrato.frame === undefined) {
+                retratoDialogo.setTexture(retrato.chave);
+            } else {
+                retratoDialogo.setTexture(retrato.chave, retrato.frame);
+            }
+
+            retratoDialogo.setDisplaySize(retrato.w, retrato.h);
+
+            retratoDialogo.setPosition(
+                esquerda + MARGEM_RETRATO + retrato.w / 2,
+                dialogoNubert.y
+            );
+
+            retratoDialogo.setVisible(true);
+
+            // o texto se afasta para a direita para dar lugar ao retrato
+            posicionarTextos(MARGEM_RETRATO + retrato.w + ESPACO_RETRATO);
+        }
+
+        function esconderRetrato() {
+
+            retratoDialogo.setVisible(false);
+
+            posicionarTextos(MARGEM_TEXTO_X);
+        }
+
+        // Esconde a caixa (usado no Alerten, para o sprite dele aparecer limpo no mapa)
+        function esconderCaixaDialogo() {
+
+            dialogoNubert.setVisible(false);
+            textoNubert.setVisible(false);
+            textoOpcoes.setVisible(false);
+            retratoDialogo.setVisible(false);
+        }
+
+        // --------------------------------------------------
+        // DIÁLOGO: TECLAS
+        // --------------------------------------------------
+
+        // Consome os "acabou de apertar" acumulados, para não disparar sem querer
+        function descartarTeclasPendentes() {
+
+            [cursors.up, cursors.down, cursors.left, cursors.right, teclaZ].forEach(function (tecla) {
+                Phaser.Input.Keyboard.JustDown(tecla);
+            });
+        }
+
+        // O alert() "engole" o evento de soltar as teclas,
+        // então zeramos o estado delas para o jogador não sair andando sozinho
+        function soltarTeclas() {
+
+            [cursors.left, cursors.right, cursors.up, cursors.down, teclaZ].forEach(function (tecla) {
+                tecla.reset();
+            });
+        }
+
+        function pararJogador() {
+
+            player.setVelocity(0, 0);
+
+            if (ultimaDirecao === 'up') {
+                player.anims.play('turnn');
+            }
+            else if (ultimaDirecao === 'down') {
+                player.anims.play('turns');
+            }
+            else if (ultimaDirecao === 'left') {
+                player.anims.play('turnw');
+            }
+            else if (ultimaDirecao === 'right') {
+                player.anims.play('turne');
+            }
+        }
+
+        // --------------------------------------------------
+        // DIÁLOGO: FALA (EFEITO MÁQUINA DE ESCREVER)
+        // --------------------------------------------------
+
+        // retrato: objeto de retratoNubert() ou null
+        // aoAvancar: roda quando o jogador aperta Z com a fala completa
+        // automatico: se true, avança sozinho quando termina de digitar
+        function falar(scene, texto, retrato, aoAvancar, automatico) {
+
+            // O texto pode ter marcadores {pausa:1000}: a digitação espera esse tempo (ms)
+            // naquele ponto da frase. O marcador não aparece na tela.
+            var pausas = {};
+            var letras = [];
+
+            texto.split(/(\{pausa:\d+\})/).forEach(function (parte) {
+
+                var marcador = parte.match(/^\{pausa:(\d+)\}$/);
+
+                if (marcador) {
+                    pausas[letras.length] = parseInt(marcador[1], 10);
+                } else {
+                    letras = letras.concat(Array.from(parte));
+                }
+            });
+
+            estadoDialogo = 'fala';
+            dialogoAtivo = true;
+            digitando = true;
+            letrasDialogo = letras;
+            textoCompleto = letras.join('');
+            aoAvancarFala = aoAvancar || null;
+            avancarAutomatico = !!automatico;
+
+            dialogoNubert.setVisible(true);
+            textoOpcoes.setVisible(false);
+
+            if (retrato) {
+                mostrarRetrato(retrato);
+            } else {
+                esconderRetrato();
+            }
+
+            textoNubert.setVisible(true);
+            textoNubert.setText('');
+
+            if (eventoDigitando) {
+                eventoDigitando.remove(false);
+            }
+
+            var indice = 0;
+
+            function revelarProximaLetra() {
+
+                indice++;
+                textoNubert.setText(letrasDialogo.slice(0, indice).join(''));
+
+                if (indice >= letrasDialogo.length) {
+                    terminouDeDigitar();
+                    return;
+                }
+
+                // 50 ms por letra (menor = mais rápido) + a pausa marcada neste ponto, se houver
+                eventoDigitando = scene.time.delayedCall(50 + (pausas[indice] || 0), revelarProximaLetra);
+            }
+
+            eventoDigitando = scene.time.delayedCall(50 + (pausas[0] || 0), revelarProximaLetra);
+        }
+
+        function terminouDeDigitar() {
+
+            digitando = false;
+            eventoDigitando = null;
+
+            if (avancarAutomatico) {
+                avancarFala();
+            }
+        }
+
+        function completarTexto() {
+
+            if (eventoDigitando) {
+                eventoDigitando.remove(false);
+                eventoDigitando = null;
+            }
+
+            textoNubert.setText(textoCompleto);
+
+            terminouDeDigitar();
+        }
+
+        function avancarFala() {
+
+            var proximo = aoAvancarFala;
+
+            aoAvancarFala = null;
+            avancarAutomatico = false;
+
+            if (proximo) {
+                proximo();
+            } else {
+                fecharDialogo();
+            }
+        }
+
+        // Mostra várias falas em sequência (uma caixa por fala)
+        // paginas: [{ texto: '...', retrato: retratoNubert(...) (opcional) }]
+        function executarFalas(scene, paginas, aoFinal) {
+
+            var i = 0;
+
+            function proxima() {
+
+                if (i >= paginas.length) {
+
+                    if (aoFinal) {
+                        aoFinal();
+                    } else {
+                        fecharDialogo();
+                    }
+
+                    return;
+                }
+
+                var pagina = paginas[i];
+                i++;
+
+                falar(scene, pagina.texto, pagina.retrato || null, proxima);
+            }
+
+            proxima();
+        }
+
+        // --------------------------------------------------
+        // DIÁLOGO: OPÇÕES DE RESPOSTA
+        // --------------------------------------------------
+
+        function perguntar(opcoes, aoEscolher, retrato) {
+
+            estadoDialogo = 'opcoes';
+            dialogoAtivo = true;
+            digitando = false;
+
+            opcoesAtuais = opcoes;
+            textoOpcoes.setFontSize(opcoes.length > 3 ? '20px' : '24px');
+            indiceOpcao = 0;
+            aoEscolherOpcao = aoEscolher;
+
+            descartarTeclasPendentes();
+
+            dialogoNubert.setVisible(true);
+            textoNubert.setVisible(false);
+
+            if (retrato) {
+                mostrarRetrato(retrato);
+            } else {
+                esconderRetrato();
+            }
+
+            textoOpcoes.setVisible(true);
+            desenharOpcoes();
+        }
+
+        function desenharOpcoes() {
+
+            var linhas = opcoesAtuais.map(function (opcao, i) {
+                return (i === indiceOpcao ? '> ' : '  ') + opcao;
+            });
+
+            textoOpcoes.setText(linhas.join('\n'));
+        }
+
+        function escolherOpcao() {
+
+            var escolhida = indiceOpcao;
+            var proximo = aoEscolherOpcao;
+
+            aoEscolherOpcao = null;
+            estadoDialogo = 'espera';
+            textoOpcoes.setVisible(false);
+
+            if (proximo) {
+                proximo(escolhida);
+            }
+        }
+
+        // --------------------------------------------------
+        // DIÁLOGO: DIGITAR O NOME
+        // --------------------------------------------------
+
+        function pedirNome(prompt, aoConfirmar) {
+
+            estadoDialogo = 'nome';
+            dialogoAtivo = true;
+            digitando = false;
+
+            promptNome = prompt;
+            nomeDigitado = '';
+            ultimoTextoNome = '';
+            aoConfirmarNome = aoConfirmar;
+
+            dialogoNubert.setVisible(true);
+            textoOpcoes.setVisible(false);
+            textoNubert.setVisible(true);
+
+            atualizarTextoNome(0);
+        }
+
+        function atualizarTextoNome(time) {
+
+            var cursor = (Math.floor(time / 500) % 2 === 0) ? '_' : ' ';
+            var novoTexto = promptNome + '\n> ' + nomeDigitado + cursor;
+
+            if (novoTexto !== ultimoTextoNome) {
+                ultimoTextoNome = novoTexto;
+                textoNubert.setText(novoTexto);
+            }
+        }
+
+        function confirmarNome() {
+
+            var nome = nomeDigitado.trim();
+
+            if (nome === '') return;
+
+            var proximo = aoConfirmarNome;
+
+            aoConfirmarNome = null;
+            estadoDialogo = 'espera';
+
+            if (proximo) {
+                proximo(nome);
+            }
+        }
+
+        function registrarEntradaDeNome() {
+
+            window.addEventListener('keydown', function (e) {
+
+                if (estadoDialogo !== 'nome') return;
+
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    confirmarNome();
+                    return;
+                }
+
+                if (e.key === 'Backspace') {
+                    e.preventDefault();
+                    nomeDigitado = nomeDigitado.slice(0, -1);
+                    return;
+                }
+
+                if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+
+                    e.preventDefault();
+
+                    if (nomeDigitado.length < LIMITE_NOME) {
+                        nomeDigitado += e.key;
+                    }
+                }
+            });
+        }
+
+        // --------------------------------------------------
+        // DIÁLOGO: ENCERRAR
+        // --------------------------------------------------
+
+        function fecharDialogo() {
+
+            if (eventoDigitando) {
+                eventoDigitando.remove(false);
+                eventoDigitando = null;
+            }
+
+            estadoDialogo = null;
+            dialogoAtivo = false;
+            digitando = false;
+            avancarAutomatico = false;
+            aoAvancarFala = null;
+            aoEscolherOpcao = null;
+            aoConfirmarNome = null;
+
+            dialogoNubert.setVisible(false);
+
+            textoNubert.setVisible(false);
+            textoNubert.setText('');
+
+            textoOpcoes.setVisible(false);
+            textoOpcoes.setText('');
+
+            esconderRetrato();
+
+            descartarTeclasPendentes();
+        }
+
+        function encerrarComPausa(scene, ms, animacaoFinal) {
+
+            estadoDialogo = 'espera';
+
+            scene.time.delayedCall(ms, function () {
+
+                tocarAlerten(animacaoFinal || 'alerten_base');
+
+                fecharDialogo();
+            });
+        }
+
+        // --------------------------------------------------
+        // DIÁLOGO: ATUALIZAÇÃO (CHAMADO NO UPDATE)
+        // --------------------------------------------------
+
+        function atualizarDialogo(scene, time) {
+
+            if (estadoDialogo === 'fala') {
+
+                // Z durante a digitação: mostra tudo de uma vez
+                // Z com a fala completa: avança
+                if (Phaser.Input.Keyboard.JustDown(teclaZ)) {
+
+                    if (digitando) {
+                        completarTexto();
+                    } else {
+                        avancarFala();
+                    }
+                }
+            }
+            else if (estadoDialogo === 'opcoes') {
+
+                var total = opcoesAtuais.length;
+
+                if (Phaser.Input.Keyboard.JustDown(cursors.up)) {
+                    indiceOpcao = (indiceOpcao + total - 1) % total;
+                    desenharOpcoes();
+                }
+                else if (Phaser.Input.Keyboard.JustDown(cursors.down)) {
+                    indiceOpcao = (indiceOpcao + 1) % total;
+                    desenharOpcoes();
+                }
+                else if (Phaser.Input.Keyboard.JustDown(teclaZ)) {
+                    escolherOpcao();
+                }
+            }
+            else if (estadoDialogo === 'nome') {
+
+                descartarTeclasPendentes();
+                atualizarTextoNome(time);
+            }
+            else {
+
+                // 'espera' (alerts e pausas): ignora as teclas
+                descartarTeclasPendentes();
+            }
+        }
+
+        // --------------------------------------------------
+        // CONVERSA: NUBERT
+        // --------------------------------------------------
+
+        function normalizarNome(nome) {
+
+            return nome
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[^a-z0-9]/g, '');
+        }
+
+        function conversarComNubert(scene) {
+
+            if (!jaSeApresentou) {
+                apresentacaoDoNubert(scene);
+            } else {
+                menuDeDuvidas(scene);
+            }
+        }
+
+        function apresentacaoDoNubert(scene) {
+
+            var perguntaNome = 'e seu nome? qual é?';
+
+            falar(scene, 'bem vindo ao laif, um projeto de muito baixo orçamento criado por João, Ivan e Lucas!', null, function () {
+
+                // a caixa reseta e ele pergunta o nome
+                falar(scene, perguntaNome, null, function () {
+
+                    pedirNome(perguntaNome, function (nome) {
+
+                        nomeJogador = nome;
+                        jaSeApresentou = true;
+
+                        reagirAoNome(scene, nome);
+                    });
+
+                }, true);
+            });
+        }
+
+        function reagirAoNome(scene, nome) {
+
+            var chave = normalizarNome(nome);
+
+            // Mari / Mariana: a página atualiza sozinha e o jogo recomeça
+            if (chave === 'mari' || chave === 'mariana') {
+                location.reload();
+                return;
+            }
+
+            executarFalas(scene, paginasDoNome(chave));
+        }
+
+        function paginasDoNome(chave) {
+
+            if (chave === 'glauber') {
+                return [{ texto: 'seja bem vindo meu professor, espero que goste!' }];
+            }
+
+            if (chave === 'elinelson') {
+                return [{ texto: 'meu filho, esse jogo tem nota que começa com Z, e num é uns zoito não.' }];
+            }
+
+            if (['joao', 'lucas', 'ivan'].indexOf(chave) !== -1) {
+                return [{ texto: 'eu sei quem são, me criaram.' }];
+            }
+
+            if (chave === 'styven') {
+                return [{ texto: 'todo mundo ama o styven, inclusive eu' }];
+            }
+
+            if (chave === 'alana') {
+                return [
+                    { texto: 'EXcelente nome, tendeu EX celente!!!', retrato: retratoNubert('nubertDial', 0) },
+                    { texto: 'não teve graça né', retrato: retratoNubert('nubertDial', 1) },
+                    { texto: '...', retrato: retratoNubert('nubertDial', 2) }
+                ];
+            }
+
+            if (chave === 'milena') {
+                return [{ texto: 'depois dessa aula ela vai pedir um cuca pop' }];
+            }
+
+            if (chave === 'analuiza') {
+                return [{ texto: 'depois dessa aula ela vai querer ir para casa' }];
+            }
+
+            if (['enzogabriel', 'biel', 'rafinha', 'lucasrafael'].indexOf(chave) !== -1) {
+                return [{ texto: 'Ai ta certo Major 😎👍' }];
+            }
+
+            return [{ texto: 'Uau, mais criativo que você só Van Gogh' }];
+        }
+
+        function menuDeDuvidas(scene) {
+
+            falar(scene, 'e aí, ' + nomeJogador + '? acredito que você tenha algumas dúvidas sobre esse jogo, pode perguntar!', null, function () {
+
+                perguntar(
+                    [
+                        'por onde devo começar?',
+                        'quem é você',
+                        'que horas o joão foi dormir terminando isso?'
+                    ],
+                    function (i) {
+
+                        if (i === 0) {
+                            duvidaPorOndeComecar(scene);
+                        }
+                        else if (i === 1) {
+                            duvidaQuemEVoce(scene);
+                        }
+                        else {
+                            duvidaHoraDoJoao(scene);
+                        }
+                    }
+                );
+            });
+        }
+
+        function duvidaPorOndeComecar(scene) {
+
+            executarFalas(scene, [
+                { texto: 'comece coletando o dinheiro espalhado pelo mapa' }
+            ], function () {
+
+                perguntar(
+                    [
+                        'entendi',
+                        'que dinheiro? to vendo nenhum'
+                    ],
+                    function (j) {
+
+                        if (j === 0) {
+                            fecharDialogo();
+                        }
+                        else {
+                            executarFalas(scene, [
+                                {
+                                    texto: 'verdade, ai você tem que falar com a Rosa para pagar nosso auxilio e bolsa!',
+                                    retrato: retratoNubert('nubertRock')
+                                }
+                            ]);
+                        }
+                    }
+                );
+            });
+        }
+
+        function duvidaQuemEVoce(scene) {
+
+            executarFalas(scene, [
+                {
+                    texto: 'sou nubert, seu assistente nesse jogo de baixo orçamento, incompleto, inicial, sem investimento e que tirou noite de sono!',
+                    retrato: retratoNubert('nubertBase')
+                }
+            ]);
+        }
+
+        function duvidaHoraDoJoao(scene) {
+
+            executarFalas(scene, [
+                { texto: '...', retrato: retratoNubert('nubertNervoso') }
+            ]);
+        }
+
+        // --------------------------------------------------
+        // CONVERSA: ALERTEN (VIA ALERT)
+        // --------------------------------------------------
+
+        // Espera um instante para o frame novo ser desenhado antes de o alert travar a tela
+        function mostrarAlert(scene, texto, aoFechar) {
+
+            scene.time.delayedCall(150, function () {
+
+                alert(texto);
+
+                soltarTeclas();
+
+                if (aoFechar) {
+                    aoFechar();
+                }
+            });
+        }
+
+        function conversarComAlerten(scene) {
+
+            var nome = nomeJogador || 'jogador';
+
+            dialogoAtivo = true;
+            estadoDialogo = 'espera';
+
+            mostrarAlert(scene, 'ola ' + nome + ', eu sou o alerten', function () {
+
+                perguntar(
+                    [
+                        'por que você se chama alerten?',
+                        'você nem é estudante do ifal'
+                    ],
+                    function (i) {
+
+                        esconderCaixaDialogo();
+
+                        if (i === 0) {
+
+                            tocarAlerten('alerten_grego');
+
+                            mostrarAlert(scene, 'bem, me chamo alerten por que eu falo em grego', function () {
+
+                                tocarAlerten('alerten_colher');
+
+                                mostrarAlert(scene, 'É CLARO QUE ME CHAMO [[[[[ALERTEN]]]]] POR QUE EU MANDO [[mensagem]] EM ALERT! É QUE NEM {PERGUNTAR} PARA UMA COLHER DE CHÁ POR QUE ELA SE CHAMA Colher DE CHÁ!!!!', function () {
+
+                                    encerrarComPausa(scene, 1200);
+                                });
+                            });
+                        }
+                        else {
+
+                            tocarAlerten('alerten_estudante');
+
+                            mostrarAlert(scene, 'é claro que eu sou', function () {
+
+                                tocarAlerten('alerten_estudanteFinal');
+
+                                encerrarComPausa(scene, 1500, 'alerten_estudanteFinal');
+                            });
+                        }
+                    }
+                );
+            });
+        }
+
+        // --------------------------------------------------
+        // CONVERSA: AVISOS (CORREDOR 1)
+        // --------------------------------------------------
+
+        function lerAvisos(scene) {
+            executarFalas(scene, [
+                {
+                    texto: "aqui fala: 'Sejja bem vindu ao LAIF, um acronimo para ifal, hahaha'{pausa:1200} seja lá quem for, não tem a mínima noção de português, {pausa:500} acho que até uma cadeira escreveria melhor."
+                }
+            ]);
+        }
+
+        // --------------------------------------------------
+        // CONVERSA: NUBERT COZINHEIRO (PÁTIO 2)
+        // --------------------------------------------------
+
+        function conversarComCozinheiro(scene) {
+
+            var opcoes = LANCHES.map(function (lanche) {
+                return lanche.nome + ' - ' + lanche.preco;
+            });
+
+            // qualquer lanche escolhido leva à mesma resposta
+            perguntar(opcoes, function () {
+
+                executarFalas(scene, [
+                    {texto: 'seja bem vindo meu lindo, vai querer oque hoje?'},
+                    { texto: 'tá liso?' },
+                    { texto: 'tá liso dorme.' }
+                ]);
+            });
+        }
+
+        // --------------------------------------------------
+        // CONVERSA: CARDER (CORREDOR 2)
+        // --------------------------------------------------
+
+        function conversarComCarder(scene) {
+
+            falar(scene, 'oi querdo, ta percisandu de ua cadera para ssentar?', null, function () {
+
+                perguntar(
+                    [
+                        'por que você escreve assim?',
+                        'não! estou atrasado para a aula'
+                    ],
+                    function (i) {
+
+                        if (i === 0) {
+                            executarFalas(scene, [
+                                { texto: 'é dificil escrever sendo uma cadeira...' },
+                                {texto:'...'},
+                                {texto:'você se sente culpado, {pausa:300} e capacitista {pausa:300}.{pausa:300}.{pausa:300}.{pausa:300}?'},
+                            ]);
+                        }
+                        else {
+                            executarFalas(scene, [
+                                { texto: 'que sauna de aula? não temos...{pausa:1200} esse jogo se parsa na época que o ifal estava em...' },
+                                { texto: 'construssão..??' }
+                            ]);
+                        }
+                    }
+                );
+            });
+        }
+
+        // --------------------------------------------------
+        // UPDATE
+        // --------------------------------------------------
+
+        function update(time, delta) {
+
+            if (trocandoCenario) {
+                player.setVelocity(0, 0);
+                return;
+            }
+
+            // CONVERSAS: enquanto houver diálogo, o jogador fica parado
+            if (dialogoAtivo) {
+                pararJogador();
+                atualizarDialogo(this, time);
+                return;
+            }
+
+            // MOVIMENTO HORIZONTAL
+
+            if (cursors.left.isDown) {
+                player.setVelocityX(-VELOCIDADE);
+            }
+            else if (cursors.right.isDown) {
+                player.setVelocityX(VELOCIDADE);
+            }
+            else {
+                player.setVelocityX(0);
+            }
+
+            // MOVIMENTO VERTICAL
+
+            if (cursors.up.isDown) {
+                player.setVelocityY(-VELOCIDADE);
+            }
+            else if (cursors.down.isDown) {
+                player.setVelocityY(VELOCIDADE);
+            }
+            else {
+                player.setVelocityY(0);
+            }
+
+            // ANIMAÇÕES E DIREÇÃO
+
+            if (cursors.up.isDown) {
+                player.anims.play('up', true);
+                ultimaDirecao = 'up';
+            }
+            else if (cursors.down.isDown) {
+                player.anims.play('down', true);
+                ultimaDirecao = 'down';
+            }
+            else if (cursors.left.isDown) {
+                player.anims.play('left', true);
+                ultimaDirecao = 'left';
+            }
+            else if (cursors.right.isDown) {
+                player.anims.play('right', true);
+                ultimaDirecao = 'right';
+            }
+            else {
+
+                if (ultimaDirecao === 'up') {
+                    player.anims.play('turnn');
+                }
+                else if (ultimaDirecao === 'down') {
+                    player.anims.play('turns');
+                }
+                else if (ultimaDirecao === 'left') {
+                    player.anims.play('turnw');
+                }
+                else if (ultimaDirecao === 'right') {
+                    player.anims.play('turne');
+                }
+            }
+
+            if (mapaAtual === 'patio' &&
+                Phaser.Input.Keyboard.JustDown(teclaZ)) {
+
+                var pertoDoNubert =
+                    Math.abs(player.x - 680) <= 120 &&
+                    Math.abs(player.y - 500) <= 120;
+
+                if (pertoDoNubert) {
+                    conversarComNubert(this);
+                }
+            }
+
+            // INTERAÇÃO COM OS AVISOS
+
+            if (mapaAtual === 'corredor' &&
+                Phaser.Input.Keyboard.JustDown(teclaZ)) {
+
+                var pertoDosAvisos =
+                    Math.abs(player.x - 1020) <= 100 &&
+                    Math.abs(player.y - 170) <= 100;
+
+                if (pertoDosAvisos) {
+                    lerAvisos(this);
+                }
+            }
+
+            // INTERAÇÃO COM O ALERTEN (VIA ALERT)
+
+            if (mapaAtual === 'patio3' &&
+                Phaser.Input.Keyboard.JustDown(teclaZ)) {
+
+                var pertoDoAlerten =
+                    Math.abs(player.x - 1500) <= 150 &&
+                    Math.abs(player.y - 1200) <= 120;
+
+                if (pertoDoAlerten) {
+                    conversarComAlerten(this);
+                }
+            }
+
+            // INTERAÇÃO COM O NUBERT COZINHEIRO
+
+            if (mapaAtual === 'patio2' &&
+                Phaser.Input.Keyboard.JustDown(teclaZ)) {
+
+                var pertoDoCozinheiro =
+                    Math.abs(player.x - COZINHEIRO.x) <= COZINHEIRO.alcance &&
+                    Math.abs(player.y - COZINHEIRO.y) <= COZINHEIRO.alcance;
+
+                if (pertoDoCozinheiro) {
+                    conversarComCozinheiro(this);
+                }
+            }
+
+            // INTERAÇÃO COM O CARDER
+
+            if (mapaAtual === 'corredor2' &&
+                Phaser.Input.Keyboard.JustDown(teclaZ)) {
+
+                var pertoDoCarder =
+                    Math.abs(player.x - CARDER.x) <= CARDER.alcance &&
+                    Math.abs(player.y - CARDER.y) <= CARDER.alcance;
+
+                if (pertoDoCarder) {
+                    conversarComCarder(this);
+                }
+            }
+
+            // TRANSPARÊNCIA DA ÁRVORE
+
+            if (mapaAtual === 'patio' && arvore) {
+
+                var pertoDaArvore =
+                    player.x > 600 &&
+                    player.x < 1100 &&
+                    player.y > 190 &&
+                    player.y < 690;
+
+                if (pertoDaArvore) {
+
+                    if (!tweenArvore || !tweenArvore.isPlaying()) {
+
+                        tweenArvore = this.tweens.add({
+                            targets: arvore,
+                            alpha: 0,
+                            duration: 600
+                        });
+
+                    }
+
+                }
+                else {
+
+                    if (!tweenArvore || !tweenArvore.isPlaying()) {
+
+                        tweenArvore = this.tweens.add({
+                            targets: arvore,
+                            alpha: 1,
+                            duration: 600
+                        });
+
+                    }
+
+                }
+            }
+
+            verificarTransicoes(this, delta);
+        }
+
+    </script>
+
+</body>
+
+</html>
