@@ -4,6 +4,12 @@ Um jogo 2D desenvolvido com **Phaser 3.11.0**, utilizando uma perspectiva top-do
 
 O jogador pode explorar diferentes cenários, conversar com personagens, escolher respostas e descobrir elementos da história por meio das interações.
 
+DESENVOLVEDORES:
+
+JOÃO VITOR ROCHA
+LUCAS GABRIEL PONTES
+IVAN MENDES DA COSTA
+
 ## Tecnologias utilizadas
 
 - HTML5
