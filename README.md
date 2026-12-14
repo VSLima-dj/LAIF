@@ -215,5 +215,6 @@ caso o jogador queira a, ele falará: bem, me chamo alerten por que eu falo em g
 
 o jogador queira b. ai ele mostrará o quarto sprite e dirá em alert: é claro que eu sou, e ai o sprite dele muda para o quinto, e vale lembrar que a proporção do alerten.png é de 200 x 128
 
+INTERAÇÃO EXTRA: quadro de avisos do lado da porta no corredor1
 
 
